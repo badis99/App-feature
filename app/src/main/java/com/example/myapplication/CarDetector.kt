@@ -15,7 +15,22 @@ class CarDetector(context: Context) {
     private var interpreter: Interpreter? = null
     private val inputSize = 640 // must match export size
     private val scoreThresh = 0.25f
-    private val carClassId = 2f // COCO: car = 2
+
+    // COCO 80-class list (Ultralytics standard). Adjust if you exported a custom subset.
+    private val classNames = arrayOf(
+        "person","bicycle","car","motorcycle","airplane","bus","train","truck","boat","traffic light",
+        "fire hydrant","stop sign","parking meter","bench","bird","cat","dog","horse","sheep","cow",
+        "elephant","bear","zebra","giraffe","backpack","umbrella","handbag","tie","suitcase","frisbee",
+        "skis","snowboard","sports ball","kite","baseball bat","baseball glove","skateboard","surfboard",
+        "tennis racket","bottle","wine glass","cup","fork","knife","spoon","bowl","banana","apple",
+        "sandwich","orange","broccoli","carrot","hot dog","pizza","donut","cake","chair","couch",
+        "potted plant","bed","dining table","toilet","tv","laptop","mouse","remote","keyboard","cell phone",
+        "microwave","oven","toaster","sink","refrigerator","book","clock","vase","scissors","teddy bear",
+        "hair drier","toothbrush"
+    )
+
+    // Restrict class set: person(0), bicycle(1), car(2), motorcycle(3), truck(7)
+    private val allowedClassIds = setOf(0, 1, 2, 3, 7)
 
     init {
         try {
@@ -53,15 +68,43 @@ class CarDetector(context: Context) {
 
                 var idx = 0
                 for (i in 0 until n) {
-                    val x1 = floats[idx++]
-                    val y1 = floats[idx++]
-                    val x2 = floats[idx++]
-                    val y2 = floats[idx++]
+                    var x1 = floats[idx++]
+                    var y1 = floats[idx++]
+                    var x2 = floats[idx++]
+                    var y2 = floats[idx++]
                     val score = floats[idx++]
                     val cls = floats[idx++]
-                    if (score >= scoreThresh && cls == carClassId) {
-                        val rect = RectF(x1 * sx, y1 * sy, x2 * sx, y2 * sy)
-                        results.add(Detection(rect, "car", score))
+
+                    val clsId = kotlin.math.round(cls).toInt()
+                    if (score < scoreThresh) continue
+                    if (allowedClassIds.isNotEmpty() && clsId !in allowedClassIds) continue
+
+                    // Handle potential normalized outputs [0..1]
+                    val maxCoord = maxOf(kotlin.math.abs(x1), kotlin.math.abs(y1), kotlin.math.abs(x2), kotlin.math.abs(y2))
+                    val scaleXy = if (maxCoord <= 1.5f) 1f else 0f // flag only
+                    if (scaleXy == 1f) {
+                        x1 *= inputSize
+                        y1 *= inputSize
+                        x2 *= inputSize
+                        y2 *= inputSize
+                    }
+
+                    // Ensure proper ordering and scale back to source
+                    val left = kotlin.math.min(x1, x2) * sx
+                    val top = kotlin.math.min(y1, y2) * sy
+                    val right = kotlin.math.max(x1, x2) * sx
+                    val bottom = kotlin.math.max(y1, y2) * sy
+
+                    val rect = RectF(left, top, right, bottom)
+                    // Clip to src bounds
+                    rect.left = rect.left.coerceIn(0f, srcW.toFloat())
+                    rect.top = rect.top.coerceIn(0f, srcH.toFloat())
+                    rect.right = rect.right.coerceIn(0f, srcW.toFloat())
+                    rect.bottom = rect.bottom.coerceIn(0f, srcH.toFloat())
+
+                    if (rect.right > rect.left && rect.bottom > rect.top) {
+                        val label = if (clsId in classNames.indices) classNames[clsId] else clsId.toString()
+                        results.add(Detection(rect, label, score))
                     }
                 }
                 results
@@ -91,15 +134,37 @@ class CarDetector(context: Context) {
 
                 var bi = 0
                 for (i in 0 until n) {
-                    val x1 = boxes[bi++]
-                    val y1 = boxes[bi++]
-                    val x2 = boxes[bi++]
-                    val y2 = boxes[bi++]
+                    var x1 = boxes[bi++]
+                    var y1 = boxes[bi++]
+                    var x2 = boxes[bi++]
+                    var y2 = boxes[bi++]
                     val score = scores[i]
-                    val cls = classes[i]
-                    if (score >= scoreThresh && cls == carClassId) {
-                        val rect = RectF(x1 * sx, y1 * sy, x2 * sx, y2 * sy)
-                        results.add(Detection(rect, "car", score))
+                    val clsId = kotlin.math.round(classes[i]).toInt()
+                    if (score < scoreThresh) continue
+                    if (allowedClassIds.isNotEmpty() && clsId !in allowedClassIds) continue
+
+                    val maxCoord = maxOf(kotlin.math.abs(x1), kotlin.math.abs(y1), kotlin.math.abs(x2), kotlin.math.abs(y2))
+                    if (maxCoord <= 1.5f) {
+                        x1 *= inputSize
+                        y1 *= inputSize
+                        x2 *= inputSize
+                        y2 *= inputSize
+                    }
+
+                    val left = kotlin.math.min(x1, x2) * sx
+                    val top = kotlin.math.min(y1, y2) * sy
+                    val right = kotlin.math.max(x1, x2) * sx
+                    val bottom = kotlin.math.max(y1, y2) * sy
+
+                    val rect = RectF(left, top, right, bottom)
+                    rect.left = rect.left.coerceIn(0f, srcW.toFloat())
+                    rect.top = rect.top.coerceIn(0f, srcH.toFloat())
+                    rect.right = rect.right.coerceIn(0f, srcW.toFloat())
+                    rect.bottom = rect.bottom.coerceIn(0f, srcH.toFloat())
+
+                    if (rect.right > rect.left && rect.bottom > rect.top) {
+                        val label = if (clsId in classNames.indices) classNames[clsId] else clsId.toString()
+                        results.add(Detection(rect, label, score))
                     }
                 }
                 results

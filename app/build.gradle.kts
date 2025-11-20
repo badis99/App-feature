@@ -47,6 +47,10 @@ dependencies {
     implementation(libs.androidx.camerax.view)
     implementation(libs.tensorflow.lite)
     implementation(libs.tensorflow.lite.support)
+    // TFLite interpreter and support are already present; ensure support lib for file util
+    implementation("org.tensorflow:tensorflow-lite-support:0.4.4")
+    // ONNX Runtime for running ml-depth-pro converted model
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.18.0")
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

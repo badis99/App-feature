@@ -1,38 +1,39 @@
-# YOLO11 car detection helper
+# YOLO11 multi-class detection helper
 
-This small helper runs a YOLO11 model (weights file `yolo11n.pt`) on a single image and filters detections for COCO class "car" (class id = 2).
+This small helper runs a YOLO11 model (weights file `yolo11n.pt`) on a single image and filters detections for selected COCO classes. By default it detects: person, bicycle, car, motorcycle, bus, train, traffic light.
 
 Files added:
 - `detect_car.py` — main detection script (CLI)
 - `requirements.txt` — Python dependencies
 
-Quick start (PowerShell):
+Quick start (Windows CMD):
 
 1. Create a virtual environment and activate it:
 
-```powershell
-python -m venv .venv; .\.venv\Scripts\Activate.ps1
+```
+python -m venv .venv
+.\.venv\Scripts\activate
 ```
 
 2. Install dependencies:
 
-```powershell
+```
 pip install -r requirements.txt
 ```
 
 3. Run detection (example):
 
-```powershell
+```
 python detect_car.py --source C:\path\to\your\image.jpg --weights yolo11n.pt --conf 0.25
 ```
 
 Outputs:
-- Console output listing each detected car with confidence and bounding box.
+- Console output listing each detected object with confidence and bounding box.
 - Annotated image saved as `annotated_<input_filename>.jpg` by default.
 
 Notes:
 - The script expects the weights file `yolo11n.pt` to be present in the workspace or pass its path via `--weights`.
-- The script filters COCO class id 2 (car). If your model uses a different class mapping, update the class id in `detect_car.py`.
+- The script supports selecting classes via `--classes` as comma-separated names or ids. Examples: `--classes person,bicycle,car` or `--classes 0,1,2`. If omitted, it defaults to `person,bicycle,car,motorcycle,bus,train,traffic light`.
 
 ## Export to TensorFlow Lite (for Android)
 

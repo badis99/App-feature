@@ -15,4 +15,14 @@
         android:layout_height="match_parent"
         android:clickable="false" />
 
+    <Button
+        android:id="@+id/settingsButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Settings"
+        android:layout_margin="12dp"
+        android:background="#66000000"
+        android:textColor="#FFFFFF"
+        android:layout_gravity="top|end" />
+
 </FrameLayout>

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+    <LinearLayout
+        android:orientation="vertical"
+        android:padding="16dp"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <EditText
+            android:id="@+id/fxInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="fx (pixels)"
+            android:inputType="numberDecimal" />
+        <EditText
+            android:id="@+id/fyInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="fy (pixels)"
+            android:inputType="numberDecimal" />
+        <EditText
+            android:id="@+id/cxInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="cx (pixels)"
+            android:inputType="numberDecimal" />
+        <EditText
+            android:id="@+id/cyInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="cy (pixels)"
+            android:inputType="numberDecimal" />
+        <EditText
+            android:id="@+id/heightInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Camera height (m)"
+            android:inputType="numberDecimal" />
+        <EditText
+            android:id="@+id/pitchInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Pitch deg (down)"
+            android:inputType="numberDecimal" />
+        <EditText
+            android:id="@+id/scaleInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Calibration scale"
+            android:inputType="numberDecimal" />
+
+        <Button
+            android:id="@+id/applyButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Apply" />
+    </LinearLayout>
+</ScrollView>

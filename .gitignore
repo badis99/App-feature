@@ -7,6 +7,9 @@ local.properties
 *.iml
 .idea/
 
+# Exclude ml-depth-pro-main and its virtual environment
+ml-depth-pro-main/
+
 # Android assets generated/exported (keep app assets)
 AiModel/yolo11n_saved_model/
 AiModel/*.onnx
