@@ -16,8 +16,7 @@ import kotlin.math.*
  * - Configurable distance calculation modes
  */
 class DistanceCalculation(
-    private val distanceEstimator: PlanarDistanceEstimator? = PlanarDistanceEstimator,
-    private val depthProvider: DepthDistanceProvider? = null
+    private val distanceEstimator: PlanarDistanceEstimator? = PlanarDistanceEstimator
 ) {
 
     // Configurable parameters
