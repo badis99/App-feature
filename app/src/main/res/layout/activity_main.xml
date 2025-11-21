@@ -58,6 +58,20 @@
             android:textStyle="bold"
             android:text="CAMERA"
             android:elevation="8dp" />
+
+        <!-- Recordings Button (Top Right) -->
+        <Button
+            android:id="@+id/recordingsButton"
+            android:layout_width="130dp"
+            android:layout_height="42dp"
+            android:layout_gravity="top|end"
+            android:layout_margin="16dp"
+            android:background="#CC1A1A1A"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:text="RECORDINGS"
+            android:elevation="8dp" />
     </FrameLayout>
 
     <!-- Right Side: Dashboard Metrics -->

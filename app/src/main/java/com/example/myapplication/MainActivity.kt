@@ -4,6 +4,22 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.util.Log
+import android.widget.Toast
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
+import android.widget.Button
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.graphics.BitmapFactory
+import androidx.appcompat.app.AlertDialog
+import android.view.ViewGroup
 import android.util.Size
 import android.view.Surface
 import android.widget.TextView
@@ -57,11 +73,94 @@ class MainActivity : ComponentActivity() {
     private val depthProEveryNFrames = 5
     private var ecoLogger: EcoModelLogger? = null
 
+    // In-memory ring buffer of the last N compressed frames (JPEG bytes)
+    private val lastFrames = ArrayDeque<ByteArray>(11)
+    // Parallel ring buffer storing detection metadata for each buffered frame
+    private val lastDetections = ArrayDeque<List<Detection>>(11)
+    private val maxSavedFrames = 10
+    private var lastBumpDetected = false
+    // cooldown to avoid spamming saves (ms)
+    private var lastSavedAt: Long = 0
+    private val saveCooldownMs = 5000L
+
     private val distanceCalculation by lazy {
         DistanceCalculation(PlanarDistanceEstimator).apply {
             pixelDistanceThreshold = 30f
             maxPairsToTrack = 8
             showAllPairs = false
+        }
+    }
+
+    private fun saveLastFrames() {
+        try {
+            val dir = externalCacheDir?.let { File(it, "sudden_impacts") } ?: File(filesDir, "sudden_impacts")
+            if (!dir.exists()) dir.mkdirs()
+            val time = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+
+            // Snapshot current buffers
+            val framesBytes = synchronized(lastFrames) { lastFrames.toList() }
+            val detsToSave = synchronized(lastDetections) { lastDetections.toList() }
+
+            if (framesBytes.isEmpty() && detsToSave.isEmpty()) {
+                runOnUiThread { Toast.makeText(this, "No buffered frames to save", Toast.LENGTH_SHORT).show() }
+                return
+            }
+
+            val metadata = JSONObject()
+            metadata.put("saved_at", System.currentTimeMillis())
+            metadata.put("frames_count", Math.max(framesBytes.size, detsToSave.size))
+
+            val framesArr = JSONArray()
+
+            // Write images (if present) and build per-frame metadata
+            for (i in 0 until Math.max(framesBytes.size, detsToSave.size)) {
+                val frameObj = JSONObject()
+                frameObj.put("index", i)
+                frameObj.put("timestamp", System.currentTimeMillis())
+
+                // image
+                if (i < framesBytes.size) {
+                    try {
+                        val imgFile = File(dir, String.format("impact_%s_%02d.jpg", time, i))
+                        FileOutputStream(imgFile).use { it.write(framesBytes[i]) }
+                        frameObj.put("image", imgFile.name)
+                    } catch (ie: Exception) {
+                        Log.w("MainActivity", "failed to write image $i: ${ie.message}")
+                    }
+                }
+
+                // detections
+                val detList = JSONArray()
+                if (i < detsToSave.size) {
+                    val dets = detsToSave[i]
+                    for (d in dets) {
+                        val dobj = JSONObject()
+                        dobj.put("label", d.label)
+                        dobj.put("score", d.score)
+                        dobj.put("left", d.box.left)
+                        dobj.put("top", d.box.top)
+                        dobj.put("right", d.box.right)
+                        dobj.put("bottom", d.box.bottom)
+                        detList.put(dobj)
+                    }
+                }
+                frameObj.put("detections", detList)
+                framesArr.put(frameObj)
+            }
+
+            metadata.put("frames", framesArr)
+
+            // write metadata JSON file
+            val metaFile = File(dir, String.format("impact_%s_detections.json", time))
+            FileOutputStream(metaFile).use { it.write(metadata.toString(2).toByteArray()) }
+
+            lastSavedAt = System.currentTimeMillis()
+            runOnUiThread {
+                Toast.makeText(this, "Saved ${framesBytes.size} images + metadata → ${metaFile.absolutePath}", Toast.LENGTH_LONG).show()
+            }
+        } catch (e: Exception) {
+            Log.w("MainActivity", "failed to save detections: ${e.message}")
+            runOnUiThread { Toast.makeText(this, "Failed to save detections: ${e.message}", Toast.LENGTH_LONG).show() }
         }
     }
 
@@ -81,6 +180,7 @@ class MainActivity : ComponentActivity() {
         cameraContainer = findViewById(R.id.cameraContainer)
         threeDContainer = findViewById(R.id.threeDContainer)
         viewToggleButton = findViewById(R.id.viewToggleButton)
+        // (removed live thumbnail strip and manual save button)
         
         // Dashboard elements
         ecoScoreValue = findViewById(R.id.ecoScoreValue)
@@ -100,6 +200,20 @@ class MainActivity : ComponentActivity() {
         viewToggleButton.setOnClickListener {
             toggleView()
         }
+
+        // Wire the Recordings button to open the recordings list and show a quick preview on long-press
+        try {
+            val recordingsButton = findViewById<Button>(R.id.recordingsButton)
+            recordingsButton.setOnClickListener {
+                try {
+                    val i = android.content.Intent(this, RecordingsActivity::class.java)
+                    startActivity(i)
+                } catch (_: Exception) {}
+            }
+            recordingsButton.setOnLongClickListener {
+                showLastFramesDialog(); true
+            }
+        } catch (_: Exception) {}
         
         // Initialize driving style with demo values
         updateDrivingStyle(10f, 70f, 20f)
@@ -206,6 +320,8 @@ class MainActivity : ComponentActivity() {
             if (base != null) {
                 val rotation = imageProxy.imageInfo.rotationDegrees
                 val rotated = ImageUtils.rotateBitmap(base, rotation)
+
+                // Build merged detections list
                 PlanarDistanceEstimator.debugEnabled = true
 
                 if (frameCounter == 0) {
@@ -217,6 +333,34 @@ class MainActivity : ComponentActivity() {
                 val merged = ArrayList<Detection>(general.size + bumps.size)
                 merged.addAll(general)
                 merged.addAll(bumps)
+
+                // Now buffer this frame and its detection metadata (JPEG + detections)
+                try {
+                    val baos = ByteArrayOutputStream()
+                    rotated.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, baos)
+                    val bytes = baos.toByteArray()
+                    synchronized(lastFrames) {
+                        if (lastFrames.size >= maxSavedFrames) lastFrames.removeFirst()
+                        lastFrames.addLast(bytes)
+                    }
+                    synchronized(lastDetections) {
+                        if (lastDetections.size >= maxSavedFrames) lastDetections.removeFirst()
+                        // store a copy of merged detections for this frame
+                        lastDetections.addLast(merged.map { it })
+                    }
+                    // Decide whether to auto-save: trigger when a car/person/speed_bump is detected
+                    val isInteresting = merged.any { det ->
+                        val lbl = det.label.lowercase()
+                        lbl.contains("car") || lbl.contains("truck") || lbl.contains("bus") || lbl.contains("person") || lbl.contains("speed_bump")
+                    }
+                    val now = System.currentTimeMillis()
+                    if (isInteresting && now - lastSavedAt > saveCooldownMs) {
+                        // Save buffered frames + metadata automatically
+                        saveLastFrames()
+                    }
+                } catch (e: Exception) {
+                    Log.w("MainActivity", "frame buffer error: ${e.message}")
+                }
 
                 if (tfliteLoaded) {
                     tflitePredictor?.predictDepth(rotated)?.let { pair ->
@@ -471,4 +615,55 @@ class MainActivity : ComponentActivity() {
         cameraExecutor.shutdown()
         super.onDestroy()
     }
+
+    private fun showLastFramesDialog() {
+        val frames = synchronized(lastFrames) { lastFrames.toList() }
+        if (frames.isEmpty()) {
+            runOnUiThread { Toast.makeText(this, "No frames buffered yet", Toast.LENGTH_SHORT).show() }
+            return
+        }
+
+        val scroll = HorizontalScrollView(this)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(12, 12, 12, 12)
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+
+        for ((idx, data) in frames.withIndex()) {
+            try {
+                val bmp = BitmapFactory.decodeByteArray(data, 0, data.size)
+                val iv = ImageView(this)
+                val lp = LinearLayout.LayoutParams(300, 200)
+                lp.setMargins(8, 8, 8, 8)
+                iv.layoutParams = lp
+                iv.scaleType = ImageView.ScaleType.CENTER_CROP
+                iv.setImageBitmap(bmp)
+                iv.setOnClickListener {
+                    // show single image in larger dialog
+                    val big = ImageView(this)
+                    big.setImageBitmap(bmp)
+                    AlertDialog.Builder(this)
+                        .setView(big)
+                        .setPositiveButton("Close", null)
+                        .show()
+                }
+                container.addView(iv)
+            } catch (e: Exception) {
+                Log.w("MainActivity", "preview frame error: ${e.message}")
+            }
+        }
+
+        scroll.addView(container)
+
+        runOnUiThread {
+            AlertDialog.Builder(this)
+                .setTitle("Last ${frames.size} frames")
+                .setView(scroll)
+                .setPositiveButton("Close", null)
+                .show()
+        }
+    }
+
+    // live thumbnail strip removed; preview still available via long-press
 }
